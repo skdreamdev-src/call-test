@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Call Test</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0b1020; color: #e7ecf5; display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 420px; background: #121a30; border: 1px solid #243055; border-radius: 18px;
+    padding: 24px 22px 26px; box-shadow: 0 18px 50px rgba(0,0,0,.45);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg,#6a7bff,#4b5fd6);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+  h1 { font-size: 19px; margin: 0; }
+  .sub { color: #9fb0cf; font-size: 14px; margin: 10px 0 18px; line-height: 1.5; }
+  button {
+    width: 100%; border: 0; border-radius: 13px; padding: 17px; font-size: 18px; font-weight: 700;
+    background: #38d39f; color: #05231a; cursor: pointer;
+  }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .5; }
+  video { width: 100%; border-radius: 13px; margin-top: 16px; background: #000; display: none; transform: scaleX(-1); }
+  .meter { height: 14px; border-radius: 8px; background: #22304f; margin-top: 14px; overflow: hidden; display: none; }
+  .meter > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#38d39f,#8affd6); transition: width .08s; }
+  .result { margin-top: 18px; padding: 14px 15px; border-radius: 12px; font-size: 15px; line-height: 1.5; display: none; }
+  .ok { background: rgba(56,211,159,.14); border: 1px solid rgba(56,211,159,.45); color: #c7ffe9; }
+  .bad { background: rgba(255,99,99,.12); border: 1px solid rgba(255,99,99,.45); color: #ffd4d4; }
+  .big { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  .diag { margin-top: 16px; font-size: 12px; color: #6f80a4; word-break: break-word; }
+  .warn { margin-top: 14px; font-size: 13px; color: #ffcf8f; background: rgba(255,180,90,.1);
+    border: 1px solid rgba(255,180,90,.35); border-radius: 10px; padding: 11px 12px; display: none; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand"><div class="logo">CB</div><h1>Call Test</h1></div>
+    <div class="sub">This checks if a voice and video call works on this phone and in this browser. Tap the button, then tap <b>Allow</b> when your phone asks for the microphone and camera.</div>
+
+    <div id="warn" class="warn"></div>
+
+    <button id="start">Start call test</button>
+
+    <div id="meter" class="meter"><i id="bar"></i></div>
+    <video id="self" playsinline autoplay muted></video>
+
+    <div id="okbox" class="result ok">
+      <div class="big">Working on this phone</div>
+      <div>The microphone and camera are allowed here. A real call would work in this browser. You can speak and watch the bar move.</div>
+    </div>
+    <div id="badbox" class="result bad">
+      <div class="big">Blocked in this browser</div>
+      <div id="badmsg"></div>
+    </div>
+
+    <div id="diag" class="diag"></div>
+  </div>
+
+<script>
+(function () {
+  var ua = navigator.userAgent || "";
+  var inInstagram = /Instagram/i.test(ua);
+  var inFacebook = /\bFBAN\b|\bFBAV\b|FB_IAB/i.test(ua);
+  var inApp = inInstagram || inFacebook;
+  var isiOS = /iPhone|iPad|iPod/i.test(ua);
+
+  var $ = function (id) { return document.getElementById(id); };
+  var warn = $("warn");
+  if (inApp) {
+    warn.style.display = "block";
+    warn.innerHTML = "You opened this inside the " + (inInstagram ? "Instagram" : "Facebook") +
+      " app browser. If the test is blocked below, tap the menu button (three dots) and choose " +
+      (isiOS ? "Open in Safari" : "Open in Chrome") + ", then run the test there.";
+  }
+
+  function diag(extra) {
+    $("diag").textContent = "Browser seen: " + (inInstagram ? "Instagram in app" : inFacebook ? "Facebook in app" :
+      "normal browser") + (isiOS ? ", iOS" : "") + (extra ? (". " + extra) : "");
+  }
+  diag("");
+
+  $("start").addEventListener("click", function () {
+    var btn = this; btn.disabled = true; btn.textContent = "Asking for permission...";
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      fail("This browser does not support calls. Please open the link in Chrome or Safari.");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true, video: true })
+      .then(function (stream) { succeed(stream); })
+      .catch(function (e1) {
+        // maybe camera is the problem, try audio only (a voice call still works)
+        navigator.mediaDevices.getUserMedia({ audio: true })
+          .then(function (stream) { succeed(stream, true); })
+          .catch(function (e2) { fail(describe(e2)); });
+      });
+  });
+
+  function describe(e) {
+    var n = (e && e.name) || "Error";
+    if (n === "NotAllowedError") return "Permission was not given, or this in app browser does not allow it. " +
+      (isiOS ? "Tap the menu and Open in Safari, then allow." : "Tap the menu and Open in Chrome, then allow.");
+    if (n === "NotFoundError") return "No microphone was found on this device. On a phone it will have one.";
+    if (n === "NotReadableError") return "The microphone is busy in another app. Close other call apps and try again.";
+    return "Could not start (" + n + "). Try opening the link in Chrome or Safari.";
+  }
+
+  function succeed(stream, audioOnly) {
+    $("start").style.display = "none";
+    $("okbox").style.display = "block";
+    if (audioOnly) {
+      $("okbox").querySelector("div:last-child").textContent =
+        "The microphone is allowed here, so a voice call would work. The camera was not available, but voice is enough for a call.";
+    }
+    var v = $("self");
+    if (!audioOnly) { v.srcObject = stream; v.style.display = "block"; }
+    try { startMeter(stream); } catch (e) {}
+    diag("Test passed");
+  }
+
+  function fail(msg) {
+    var b = $("start");
+    b.disabled = false; b.textContent = "Try again";
+    $("badmsg").textContent = msg;
+    $("badbox").style.display = "block";
+    diag("Test blocked");
+  }
+
+  function startMeter(stream) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    var ctx = new AC();
+    var src = ctx.createMediaStreamSource(stream);
+    var an = ctx.createAnalyser(); an.fftSize = 512;
+    src.connect(an);
+    var data = new Uint8Array(an.frequencyBinCount);
+    $("meter").style.display = "block";
+    (function loop() {
+      an.getByteTimeDomainData(data);
+      var peak = 0;
+      for (var i = 0; i < data.length; i++) { var d = Math.abs(data[i] - 128); if (d > peak) peak = d; }
+      var pct = Math.min(100, Math.round(peak / 128 * 220));
+      $("bar").style.width = pct + "%";
+      requestAnimationFrame(loop);
+    })();
+  }
+})();
+</script>
+</body>
+</html>
