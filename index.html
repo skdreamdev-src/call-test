@@ -25,7 +25,6 @@
     background: #38d39f; color: #05231a; cursor: pointer;
   }
   button:active { transform: translateY(1px); }
-  button:disabled { opacity: .5; }
   video { width: 100%; border-radius: 13px; margin-top: 16px; background: #000; display: none; transform: scaleX(-1); }
   .meter { height: 14px; border-radius: 8px; background: #22304f; margin-top: 14px; overflow: hidden; display: none; }
   .meter > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg,#38d39f,#8affd6); transition: width .08s; }
@@ -33,29 +32,32 @@
   .ok { background: rgba(56,211,159,.14); border: 1px solid rgba(56,211,159,.45); color: #c7ffe9; }
   .bad { background: rgba(255,99,99,.12); border: 1px solid rgba(255,99,99,.45); color: #ffd4d4; }
   .big { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  .state { color: #9fb0cf; font-size: 15px; margin-top: 4px; min-height: 22px; }
   .diag { margin-top: 16px; font-size: 12px; color: #6f80a4; word-break: break-word; }
   .warn { margin-top: 14px; font-size: 13px; color: #ffcf8f; background: rgba(255,180,90,.1);
     border: 1px solid rgba(255,180,90,.35); border-radius: 10px; padding: 11px 12px; display: none; line-height: 1.5; }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="brand"><div class="logo">CB</div><h1>Call Test</h1></div>
-    <div class="sub">This checks if a voice and video call works on this phone and in this browser. Tap the button, then tap <b>Allow</b> when your phone asks for the microphone and camera.</div>
+    <div class="sub">Connecting your call. When your phone asks for the microphone and camera, tap <b>Allow</b>.</div>
 
     <div id="warn" class="warn"></div>
+    <div id="state" class="state">Starting...</div>
 
-    <button id="start">Start call test</button>
+    <button id="join" class="hidden">Join call</button>
 
     <div id="meter" class="meter"><i id="bar"></i></div>
     <video id="self" playsinline autoplay muted></video>
 
     <div id="okbox" class="result ok">
-      <div class="big">Working on this phone</div>
-      <div>The microphone and camera are allowed here. A real call would work in this browser. You can speak and watch the bar move.</div>
+      <div class="big">Connected</div>
+      <div id="okmsg">The microphone and camera are on. A real call would work here. Speak and watch the bar move.</div>
     </div>
     <div id="badbox" class="result bad">
-      <div class="big">Blocked in this browser</div>
+      <div class="big">Not allowed in this browser</div>
       <div id="badmsg"></div>
     </div>
 
@@ -69,86 +71,88 @@
   var inFacebook = /\bFBAN\b|\bFBAV\b|FB_IAB/i.test(ua);
   var inApp = inInstagram || inFacebook;
   var isiOS = /iPhone|iPad|iPod/i.test(ua);
-
   var $ = function (id) { return document.getElementById(id); };
-  var warn = $("warn");
+
   if (inApp) {
-    warn.style.display = "block";
-    warn.innerHTML = "You opened this inside the " + (inInstagram ? "Instagram" : "Facebook") +
-      " app browser. If the test is blocked below, tap the menu button (three dots) and choose " +
-      (isiOS ? "Open in Safari" : "Open in Chrome") + ", then run the test there.";
+    $("warn").style.display = "block";
+    $("warn").innerHTML = "You opened this inside the " + (inInstagram ? "Instagram" : "Facebook") +
+      " app browser. If it does not connect, tap the menu button (three dots) and choose " +
+      (isiOS ? "Open in Safari" : "Open in Chrome") + ".";
   }
 
   function diag(extra) {
-    $("diag").textContent = "Browser seen: " + (inInstagram ? "Instagram in app" : inFacebook ? "Facebook in app" :
+    $("diag").textContent = "Browser: " + (inInstagram ? "Instagram in app" : inFacebook ? "Facebook in app" :
       "normal browser") + (isiOS ? ", iOS" : "") + (extra ? (". " + extra) : "");
   }
   diag("");
 
-  $("start").addEventListener("click", function () {
-    var btn = this; btn.disabled = true; btn.textContent = "Asking for permission...";
+  function ask() {
+    $("state").textContent = "Asking for microphone...";
+    return navigator.mediaDevices.getUserMedia({ audio: true, video: true })
+      .catch(function () { return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { s._audioOnly = true; return s; }); });
+  }
+
+  function showButton(label) {
+    $("state").textContent = "";
+    var b = $("join"); b.classList.remove("hidden"); b.textContent = label || "Join call";
+  }
+
+  function connect() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      fail("This browser does not support calls. Please open the link in Chrome or Safari.");
+      $("state").textContent = ""; fail("This browser does not support calls. Open the link in Chrome or Safari.");
       return;
     }
-    navigator.mediaDevices.getUserMedia({ audio: true, video: true })
-      .then(function (stream) { succeed(stream); })
-      .catch(function (e1) {
-        // maybe camera is the problem, try audio only (a voice call still works)
-        navigator.mediaDevices.getUserMedia({ audio: true })
-          .then(function (stream) { succeed(stream, true); })
-          .catch(function (e2) { fail(describe(e2)); });
-      });
+    ask().then(succeed).catch(function (e) {
+      // most likely the phone needs one tap first, or permission was blocked
+      if (e && e.name === "NotAllowedError") { showButton("Tap to start call"); diag("Needs one tap, or blocked"); }
+      else if (e && e.name === "NotFoundError") { fail("No microphone was found on this device. On a phone it will have one."); }
+      else { showButton("Tap to start call"); diag(e && e.name ? ("Retry: " + e.name) : "Retry"); }
+    });
+  }
+
+  $("join").addEventListener("click", function () {
+    this.classList.add("hidden");
+    ask().then(succeed).catch(function (e) { fail(describe(e)); });
   });
 
   function describe(e) {
     var n = (e && e.name) || "Error";
-    if (n === "NotAllowedError") return "Permission was not given, or this in app browser does not allow it. " +
+    if (n === "NotAllowedError") return "Permission was not given, or this in app browser blocks it. " +
       (isiOS ? "Tap the menu and Open in Safari, then allow." : "Tap the menu and Open in Chrome, then allow.");
-    if (n === "NotFoundError") return "No microphone was found on this device. On a phone it will have one.";
+    if (n === "NotFoundError") return "No microphone was found on this device.";
     if (n === "NotReadableError") return "The microphone is busy in another app. Close other call apps and try again.";
-    return "Could not start (" + n + "). Try opening the link in Chrome or Safari.";
+    return "Could not start (" + n + "). Open the link in Chrome or Safari.";
   }
 
-  function succeed(stream, audioOnly) {
-    $("start").style.display = "none";
+  function succeed(stream) {
+    $("state").textContent = ""; $("join").classList.add("hidden");
     $("okbox").style.display = "block";
-    if (audioOnly) {
-      $("okbox").querySelector("div:last-child").textContent =
-        "The microphone is allowed here, so a voice call would work. The camera was not available, but voice is enough for a call.";
-    }
-    var v = $("self");
-    if (!audioOnly) { v.srcObject = stream; v.style.display = "block"; }
-    try { startMeter(stream); } catch (e) {}
-    diag("Test passed");
+    if (stream._audioOnly) $("okmsg").textContent =
+      "The microphone is on, so a voice call would work. The camera was not available, but voice is enough for a call.";
+    else { var v = $("self"); v.srcObject = stream; v.style.display = "block"; }
+    try { meter(stream); } catch (e) {}
+    diag("Connected");
   }
 
-  function fail(msg) {
-    var b = $("start");
-    b.disabled = false; b.textContent = "Try again";
-    $("badmsg").textContent = msg;
-    $("badbox").style.display = "block";
-    diag("Test blocked");
-  }
+  function fail(msg) { $("badmsg").textContent = msg; $("badbox").style.display = "block"; showButton("Try again"); }
 
-  function startMeter(stream) {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    var ctx = new AC();
-    var src = ctx.createMediaStreamSource(stream);
-    var an = ctx.createAnalyser(); an.fftSize = 512;
-    src.connect(an);
+  function meter(stream) {
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    var ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+    an.fftSize = 512; src.connect(an);
     var data = new Uint8Array(an.frequencyBinCount);
     $("meter").style.display = "block";
     (function loop() {
       an.getByteTimeDomainData(data);
-      var peak = 0;
-      for (var i = 0; i < data.length; i++) { var d = Math.abs(data[i] - 128); if (d > peak) peak = d; }
-      var pct = Math.min(100, Math.round(peak / 128 * 220));
-      $("bar").style.width = pct + "%";
+      var peak = 0; for (var i = 0; i < data.length; i++) { var d = Math.abs(data[i] - 128); if (d > peak) peak = d; }
+      $("bar").style.width = Math.min(100, Math.round(peak / 128 * 220)) + "%";
       requestAnimationFrame(loop);
     })();
   }
+
+  // Try to connect automatically as soon as the page opens, so most phones need only the Allow tap.
+  if (document.readyState === "complete") connect();
+  else window.addEventListener("load", connect);
 })();
 </script>
 </body>
